@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 
 const FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdHXgLWY4B9dDr00Dl3SPHCpqD8QNAA2lWL6c-l_pRjFfV7iQ/formResponse";
 
-const DOCUMENTAZIONE_URL = `${import.meta.env.BASE_URL}BeDigital_Registro_Valutazione_Usabilita.pdf`;
+const DOCUMENTAZIONE_URL = "https://drive.google.com/file/d/1F8vAP0bDFuwV4bxse1dtMCGft0-5Dcxc/view?usp=drive_link";
 const QUESTIONARIO_URL   = "https://docs.google.com/forms/d/e/1FAIpQLSf8V1N8sEWE7P-TH93GIVT2xkFNuht-qCPHqxeUqdHVaxYYIw/viewform?usp=dialog";
 
 const FORM_ENTRIES = {
@@ -67,7 +67,6 @@ const CATEGORIE_ERRORE = [
 ];
 
 export default function App() {
-  // Recupera l'ultimo partecipante salvato nel localStorage
   const [partecipante, setPartecipante] = useState(() => {
     return localStorage.getItem('bedigital_partecipante') || 'P-Test 1';
   });
@@ -75,19 +74,20 @@ export default function App() {
   const [taskId, setTaskId] = useState(TASKS[0].id);
   const [note, setNote] = useState('');
 
-  // Checkbox errori
-  const [erroriSelezionati, setErroriSelezionati] = useState([]);
+  const [conteggiErrori, setConteggiErrori] = useState({
+    "Errore di obiettivo / contenuto": 0,
+    "Errore di compilazione / flusso": 0,
+    "Clic a vuoto / esitazione bloccante": 0
+  });
   const [altroErroreAttivo, setAltroErroreAttivo] = useState(false);
   const [testoAltroErrore, setTestoAltroErrore] = useState('');
   const [aiuto, setAiuto] = useState(false);
 
-  // Cronometro
   const [attivo, setAttivo] = useState(false);
   const [secondi, setSecondi] = useState(0);
   const [oraInizio, setOraInizio] = useState('');
   const [statoDrive, setStatoDrive] = useState({ testo: '', tipo: '' });
 
-  // Registro locale
   const [righe, setRighe] = useState(() => {
     const salvate = localStorage.getItem('bedigital_log');
     return salvate ? JSON.parse(salvate) : [];
@@ -110,7 +110,6 @@ export default function App() {
     }
   }, []);
 
-  // Salva righe e partecipante corrente nel localStorage ad ogni modifica
   useEffect(() => {
     localStorage.setItem('bedigital_log', JSON.stringify(righe));
   }, [righe]);
@@ -127,12 +126,11 @@ export default function App() {
 
   const taskSelezionato = TASKS.find((t) => t.id === taskId) || TASKS[0];
 
-  const toggleErrore = (etichetta) => {
-    setErroriSelezionati((prev) =>
-        prev.includes(etichetta)
-            ? prev.filter((item) => item !== etichetta)
-            : [...prev, etichetta]
-    );
+  const aggiornaConteggio = (etichetta, delta) => {
+    setConteggiErrori((prev) => ({
+      ...prev,
+      [etichetta]: Math.max(0, (prev[etichetta] || 0) + delta)
+    }));
   };
 
   const oraAttuale = () =>
@@ -145,14 +143,25 @@ export default function App() {
   };
 
   const formattaErrori = () => {
-    const lista = [...erroriSelezionati];
+    const dettagli = [];
+    let totale = 0;
+
+    CATEGORIE_ERRORE.forEach((cat) => {
+      const n = conteggiErrori[cat] || 0;
+      if (n > 0) {
+        totale += n;
+        dettagli.push(`${n}× ${cat}`);
+      }
+    });
+
     if (altroErroreAttivo) {
-      lista.push(testoAltroErrore.trim() ? `Altro: ${testoAltroErrore.trim()}` : 'Altro');
+      totale += 1;
+      dettagli.push(testoAltroErrore.trim() ? `Altro: ${testoAltroErrore.trim()}` : 'Altro');
     }
-    const totale = lista.length;
+
     let risultato = totale === 0
         ? '0'
-        : `${totale} ${totale === 1 ? 'errore' : 'errori'} (${lista.join('; ')})`;
+        : `${totale} ${totale === 1 ? 'errore' : 'errori'} (${dettagli.join('; ')})`;
 
     if (aiuto) risultato += ' [Aiuto]';
     return risultato;
@@ -167,19 +176,32 @@ export default function App() {
     setAttivo(false);
     setSecondi(0);
     setOraInizio('');
-    setErroriSelezionati([]);
+    setConteggiErrori({
+      "Errore di obiettivo / contenuto": 0,
+      "Errore di compilazione / flusso": 0,
+      "Clic a vuoto / esitazione bloccante": 0
+    });
     setAltroErroreAttivo(false);
     setTestoAltroErrore('');
     setAiuto(false);
     setNote('');
   };
 
-  const incrementaPartecipante = (attuale) => {
-    const match = attuale.trim().match(/^(.*?)(\d+)$/);
+  const prossimoPartecipante = () => {
+    const match = partecipante.trim().match(/^(.*?)(\d+)$/);
     if (match) {
-      return `${match[1]}${parseInt(match[2], 10) + 1}`;
+      setPartecipante(`${match[1]}${parseInt(match[2], 10) + 1}`);
     }
-    return attuale;
+    setTaskId(taskId.startsWith('a') ? 'a1' : 'u1');
+    resetForm();
+  };
+
+  const avanzaTaskNelRuolo = (attualeId) => {
+    const ordine = attualeId.startsWith('a') ? ['a1', 'a2', 'a3'] : ['u1', 'u2', 'u3'];
+    const idx = ordine.indexOf(attualeId);
+    if (idx !== -1 && idx < ordine.length - 1) {
+      setTaskId(ordine[idx + 1]);
+    }
   };
 
   const salvaRiga = async () => {
@@ -200,10 +222,8 @@ export default function App() {
       note: note.trim() || '-'
     };
 
-    // 1. Salva in localStorage
     setRighe((prev) => [...prev, nuovaRiga]);
 
-    // 2. Invia al Google Form -> Foglio Excel su Drive
     setStatoDrive({ testo: '⏳ Salvataggio sul Foglio Excel in Google Drive...', tipo: 'info' });
     const formData = new URLSearchParams();
     formData.append(FORM_ENTRIES.partecipante, nuovaRiga.partecipante);
@@ -225,9 +245,12 @@ export default function App() {
       setStatoDrive({ testo: '⚠️ Salvato in locale (verifica connessione per Drive).', tipo: 'warn' });
     }
 
-    // Incrementa automaticamente il partecipante dopo il salvataggio
-    setPartecipante((prev) => incrementaPartecipante(prev));
+    avanzaTaskNelRuolo(taskId);
     resetForm();
+  };
+
+  const eliminaRiga = (id) => {
+    setRighe((prev) => prev.filter((r) => r.id !== id));
   };
 
   const scaricaCSV = () => {
@@ -246,7 +269,6 @@ export default function App() {
 
   return (
       <div style={styles.appShell}>
-        {/* Barra superiore */}
         <header style={styles.header}>
           <div style={styles.headerInner}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -259,20 +281,10 @@ export default function App() {
             </div>
 
             <div style={styles.headerActions}>
-              <a
-                  href={DOCUMENTAZIONE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={styles.linkBtn}
-              >
+              <a href={DOCUMENTAZIONE_URL} target="_blank" rel="noopener noreferrer" style={styles.linkBtn}>
                 📄 Documentazione
               </a>
-              <a
-                  href={QUESTIONARIO_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ ...styles.linkBtn, ...styles.linkBtnPrimary }}
-              >
+              <a href={QUESTIONARIO_URL} target="_blank" rel="noopener noreferrer" style={{ ...styles.linkBtn, ...styles.linkBtnPrimary }}>
                 📝 Questionario
               </a>
               <div style={styles.syncPill}>● Sync Drive</div>
@@ -280,27 +292,31 @@ export default function App() {
           </div>
         </header>
 
-        {/* Contenitore principale con spazietto ai bordi */}
         <main style={styles.mainContent}>
-          {/* Riga 1: Partecipante + Task */}
           <div style={styles.topRow}>
             <div style={styles.partecipanteCol}>
               <label style={styles.label}>Partecipante</label>
-              <input
-                  value={partecipante}
-                  onChange={(e) => setPartecipante(e.target.value)}
-                  style={styles.input}
-                  placeholder="P-Test 1"
-              />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                    value={partecipante}
+                    onChange={(e) => setPartecipante(e.target.value)}
+                    style={styles.input}
+                    placeholder="P-Test 1"
+                />
+                <button
+                    type="button"
+                    onClick={prossimoPartecipante}
+                    title="Passa al partecipante successivo"
+                    style={{ ...styles.btn, ...styles.btnNeutral, padding: '8px 11px' }}
+                >
+                  +1
+                </button>
+              </div>
             </div>
 
             <div style={styles.taskCol}>
               <label style={styles.label}>Ruolo e Task da osservare</label>
-              <select
-                  value={taskId}
-                  onChange={(e) => setTaskId(e.target.value)}
-                  style={styles.select}
-              >
+              <select value={taskId} onChange={(e) => setTaskId(e.target.value)} style={styles.select}>
                 <optgroup label="SCHEDA A • PROFILO UTENTE (utente@gmail.com)">
                   {TASKS.filter((t) => t.profilo === 'Utente').map((t) => (
                       <option key={t.id} value={t.id}>{t.label}</option>
@@ -315,13 +331,11 @@ export default function App() {
             </div>
           </div>
 
-          {/* Barra Target & Stop */}
           <div style={styles.targetBox}>
             <span><strong>⏱ Target:</strong> {taskSelezionato.target}</span>
             <span><strong>✓ Stop:</strong> {taskSelezionato.stop}</span>
           </div>
 
-          {/* Barra Cronometro */}
           <div style={styles.timerBar}>
             <div style={styles.timerDisplay}>
               <span style={styles.timerDigits}>{formattaTempo(secondi)}</span>
@@ -329,18 +343,10 @@ export default function App() {
             </div>
 
             <div style={styles.timerButtons}>
-              <button
-                  onClick={avviaTimer}
-                  disabled={attivo}
-                  style={{ ...styles.btn, ...styles.btnPrimary, opacity: attivo ? 0.5 : 1 }}
-              >
+              <button onClick={avviaTimer} disabled={attivo} style={{ ...styles.btn, ...styles.btnPrimary, opacity: attivo ? 0.5 : 1 }}>
                 ▶ Avvia
               </button>
-              <button
-                  onClick={() => setAttivo(false)}
-                  disabled={!attivo}
-                  style={{ ...styles.btn, ...styles.btnWarning, opacity: !attivo ? 0.5 : 1 }}
-              >
+              <button onClick={() => setAttivo(false)} disabled={!attivo} style={{ ...styles.btn, ...styles.btnWarning, opacity: !attivo ? 0.5 : 1 }}>
                 ⏸ Pausa
               </button>
               <button onClick={resetForm} style={{ ...styles.btn, ...styles.btnNeutral }}>
@@ -349,10 +355,9 @@ export default function App() {
             </div>
           </div>
 
-          {/* Sezione Errori: 3 Categorie Generali + Altro */}
           <div style={styles.errorsSection}>
             <div style={styles.errorsHeader}>
-              <span style={styles.label}>Tipologia di errore / clic a vuoto</span>
+              <span style={styles.label}>Tipologia e conteggio errori / clic a vuoto</span>
               <label style={styles.helpInline}>
                 <input
                     type="checkbox"
@@ -366,29 +371,28 @@ export default function App() {
 
             <div style={styles.checkboxGrid}>
               {CATEGORIE_ERRORE.map((err) => {
-                const checked = erroriSelezionati.includes(err);
+                const count = conteggiErrori[err] || 0;
                 return (
-                    <label
+                    <div
                         key={err}
                         style={{
                           ...styles.checkboxItem,
-                          background: checked ? '#fef2f2' : '#ffffff',
-                          borderColor: checked ? '#ef4444' : '#cbd5e1',
-                          color: checked ? '#991b1b' : '#1e293b'
+                          justifyContent: 'space-between',
+                          background: count > 0 ? '#fef2f2' : '#ffffff',
+                          borderColor: count > 0 ? '#ef4444' : '#cbd5e1',
+                          color: count > 0 ? '#991b1b' : '#1e293b'
                         }}
                     >
-                      <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleErrore(err)}
-                          style={{ width: 15, height: 15, accentColor: '#dc2626', flexShrink: 0 }}
-                      />
                       <span>{err}</span>
-                    </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <button type="button" onClick={() => aggiornaConteggio(err, -1)} style={styles.counterBtn}>−</button>
+                        <strong style={{ minWidth: 16, textAlign: 'center' }}>{count}</strong>
+                        <button type="button" onClick={() => aggiornaConteggio(err, 1)} style={styles.counterBtn}>+</button>
+                      </div>
+                    </div>
                 );
               })}
 
-              {/* Checkbox Altro con campo scrivibile */}
               <div
                   style={{
                     ...styles.checkboxItem,
@@ -420,7 +424,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Riga Note e Pulsante Salva */}
           <div style={styles.saveRow}>
             <input
                 placeholder="Note aggiuntive (es. Ha aperto un racconto invece della lezione; poi ha trovato la flashcard)..."
@@ -444,7 +447,6 @@ export default function App() {
               </div>
           )}
 
-          {/* Tabella Rilevazioni */}
           {righe.length > 0 && (
               <div style={styles.tableSection}>
                 <div style={styles.tableHeaderRow}>
@@ -480,6 +482,7 @@ export default function App() {
                       <th style={styles.th}>Tempo</th>
                       <th style={styles.th}>Errori / Clic a vuoto</th>
                       <th style={styles.th}>Note</th>
+                      <th style={styles.th}></th>
                     </tr>
                     </thead>
                     <tbody>
@@ -492,6 +495,16 @@ export default function App() {
                           <td style={{ ...styles.td, fontWeight: 600, whiteSpace: 'nowrap' }}>{r.tempo}</td>
                           <td style={styles.td}>{r.errori}</td>
                           <td style={styles.td}>{r.note}</td>
+                          <td style={styles.td}>
+                            <button
+                                type="button"
+                                onClick={() => eliminaRiga(r.id)}
+                                title="Elimina riga locale"
+                                style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', fontWeight: 700 }}
+                            >
+                              ✕
+                            </button>
+                          </td>
                         </tr>
                     ))}
                     </tbody>
@@ -532,23 +545,9 @@ const styles = {
     gap: 12,
     boxSizing: 'border-box'
   },
-  brandBadge: {
-    fontSize: 22,
-    letterSpacing: '-0.5px'
-  },
-  title: {
-    margin: 0,
-    fontSize: 16,
-    fontWeight: 500,
-    letterSpacing: '0.2px',
-    color: '#475569'
-  },
-  headerActions: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    flexWrap: 'wrap'
-  },
+  brandBadge: { fontSize: 22, letterSpacing: '-0.5px' },
+  title: { margin: 0, fontSize: 16, fontWeight: 500, letterSpacing: '0.2px', color: '#475569' },
+  headerActions: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   linkBtn: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -563,247 +562,40 @@ const styles = {
     textDecoration: 'none',
     cursor: 'pointer'
   },
-  linkBtnPrimary: {
-    background: '#eef2ff',
-    borderColor: '#c7d2fe',
-    color: '#3730a3'
-  },
-  syncPill: {
-    fontSize: 12,
-    fontWeight: 600,
-    color: '#065f46',
-    background: '#d1fae5',
-    padding: '5px 11px',
-    borderRadius: 999
-  },
-  mainContent: {
-    maxWidth: 1240,
-    margin: '0 auto',
-    padding: '22px 36px',
-    width: '100%',
-    boxSizing: 'border-box'
-  },
-  topRow: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 16,
-    marginBottom: 14,
-    width: '100%',
-    boxSizing: 'border-box'
-  },
-  partecipanteCol: {
-    width: 135,
-    flexShrink: 0
-  },
-  taskCol: {
-    flex: 1,
-    minWidth: 0
-  },
-  label: {
-    display: 'block',
-    fontSize: 13,
-    fontWeight: 600,
-    color: '#334155',
-    marginBottom: 6
-  },
-  input: {
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: '9px 12px',
-    fontSize: 14,
-    borderRadius: 8,
-    border: '1px solid #cbd5e1',
-    background: '#ffffff',
-    outline: 'none'
-  },
-  select: {
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: '9px 12px',
-    fontSize: 14,
-    borderRadius: 8,
-    border: '1px solid #cbd5e1',
-    background: '#ffffff',
-    textOverflow: 'ellipsis'
-  },
-  targetBox: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '6px 24px',
-    background: '#eef2ff',
-    border: '1px solid #c7d2fe',
-    color: '#1e1b4b',
-    padding: '9px 14px',
-    borderRadius: 8,
-    fontSize: 13,
-    marginBottom: 14
-  },
-  timerBar: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 12,
-    background: '#ffffff',
-    border: '1px solid #e2e8f0',
-    padding: '12px 18px',
-    borderRadius: 8,
-    marginBottom: 14
-  },
-  timerDisplay: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 14
-  },
-  timerDigits: {
-    fontSize: 28,
-    fontWeight: 800,
-    fontVariantNumeric: 'tabular-nums',
-    color: '#0f172a'
-  },
-  timerMeta: {
-    fontSize: 13,
-    color: '#64748b'
-  },
-  timerButtons: {
-    display: 'flex',
-    gap: 8
-  },
-  errorsSection: {
-    background: '#ffffff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 8,
-    padding: '14px 16px',
-    marginBottom: 14
-  },
-  errorsHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10
-  },
-  helpInline: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 13,
-    fontWeight: 600,
-    color: '#b45309',
-    background: '#fffbeb',
-    border: '1px solid #fde68a',
-    padding: '4px 10px',
-    borderRadius: 6,
-    cursor: 'pointer'
-  },
-  checkboxGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-    gap: 10
-  },
-  checkboxItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '8px 12px',
-    borderRadius: 6,
-    border: '1px solid #cbd5e1',
-    fontSize: 13,
-    fontWeight: 500,
-    cursor: 'pointer',
-    boxSizing: 'border-box'
-  },
-  inlineInput: {
-    flex: 1,
-    minWidth: 100,
-    border: 'none',
-    borderBottom: '1px solid #94a3b8',
-    background: 'transparent',
-    padding: '2px 4px',
-    fontSize: 13,
-    outline: 'none',
-    color: '#0f172a'
-  },
-  saveRow: {
-    display: 'flex',
-    gap: 10,
-    flexWrap: 'wrap'
-  },
-  btn: {
-    padding: '9px 18px',
-    fontSize: 14,
-    fontWeight: 600,
-    borderRadius: 8,
-    border: 'none',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap'
-  },
-  btnPrimary: {
-    background: '#4f6bed',
-    color: '#fff'
-  },
-  btnWarning: {
-    background: '#f59e0b',
-    color: '#fff'
-  },
-  btnSuccess: {
-    background: '#16a34a',
-    color: '#fff'
-  },
-  btnNeutral: {
-    background: '#e2e8f0',
-    color: '#1e293b'
-  },
-  btnDanger: {
-    background: '#fee2e2',
-    color: '#b91c1c'
-  },
-  feedbackBanner: {
-    marginTop: 10,
-    padding: '8px 12px',
-    borderRadius: 8,
-    border: '1px solid',
-    fontSize: 13,
-    fontWeight: 600
-  },
-  tableSection: {
-    marginTop: 20,
-    background: '#ffffff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 8,
-    padding: '16px'
-  },
-  tableHeaderRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 10
-  },
-  sectionTitle: {
-    margin: 0,
-    fontSize: 15,
-    fontWeight: 700
-  },
-  table: {
-    width: '100%',
-    borderCollapse: 'collapse',
-    fontSize: 13
-  },
-  th: {
-    textAlign: 'left',
-    padding: '9px 10px',
-    background: '#f1f5f9',
-    color: '#334155',
-    fontWeight: 700,
-    borderBottom: '2px solid #cbd5e1',
-    whiteSpace: 'nowrap'
-  },
-  td: {
-    padding: '9px 10px',
-    borderBottom: '1px solid #e2e8f0',
-    verticalAlign: 'top'
-  }
+  linkBtnPrimary: { background: '#eef2ff', borderColor: '#c7d2fe', color: '#3730a3' },
+  syncPill: { fontSize: 12, fontWeight: 600, color: '#065f46', background: '#d1fae5', padding: '5px 11px', borderRadius: 999 },
+  mainContent: { maxWidth: 1240, margin: '0 auto', padding: '22px 36px', width: '100%', boxSizing: 'border-box' },
+  topRow: { display: 'flex', alignItems: 'flex-end', gap: 16, marginBottom: 14, width: '100%', boxSizing: 'border-box' },
+  partecipanteCol: { width: 175, flexShrink: 0 },
+  taskCol: { flex: 1, minWidth: 0 },
+  label: { display: 'block', fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 },
+  input: { width: '100%', boxSizing: 'border-box', padding: '9px 12px', fontSize: 14, borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', outline: 'none' },
+  select: { width: '100%', boxSizing: 'border-box', padding: '9px 12px', fontSize: 14, borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', textOverflow: 'ellipsis' },
+  targetBox: { display: 'flex', flexWrap: 'wrap', gap: '6px 24px', background: '#eef2ff', border: '1px solid #c7d2fe', color: '#1e1b4b', padding: '9px 14px', borderRadius: 8, fontSize: 13, marginBottom: 14 },
+  timerBar: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, background: '#ffffff', border: '1px solid #e2e8f0', padding: '12px 18px', borderRadius: 8, marginBottom: 14 },
+  timerDisplay: { display: 'flex', alignItems: 'baseline', gap: 14 },
+  timerDigits: { fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: '#0f172a' },
+  timerMeta: { fontSize: 13, color: '#64748b' },
+  timerButtons: { display: 'flex', gap: 8 },
+  errorsSection: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '14px 16px', marginBottom: 14 },
+  errorsHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  helpInline: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', padding: '4px 10px', borderRadius: 6, cursor: 'pointer' },
+  checkboxGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 },
+  checkboxItem: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 13, fontWeight: 500, boxSizing: 'border-box' },
+  counterBtn: { width: 24, height: 24, borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontWeight: 700, cursor: 'pointer', lineHeight: 1 },
+  inlineInput: { flex: 1, minWidth: 100, border: 'none', borderBottom: '1px solid #94a3b8', background: 'transparent', padding: '2px 4px', fontSize: 13, outline: 'none', color: '#0f172a' },
+  saveRow: { display: 'flex', gap: 10, flexWrap: 'wrap' },
+  btn: { padding: '9px 18px', fontSize: 14, fontWeight: 600, borderRadius: 8, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' },
+  btnPrimary: { background: '#4f6bed', color: '#fff' },
+  btnWarning: { background: '#f59e0b', color: '#fff' },
+  btnSuccess: { background: '#16a34a', color: '#fff' },
+  btnNeutral: { background: '#e2e8f0', color: '#1e293b' },
+  btnDanger: { background: '#fee2e2', color: '#b91c1c' },
+  feedbackBanner: { marginTop: 10, padding: '8px 12px', borderRadius: 8, border: '1px solid', fontSize: 13, fontWeight: 600 },
+  tableSection: { marginTop: 20, background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px' },
+  tableHeaderRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 },
+  sectionTitle: { margin: 0, fontSize: 15, fontWeight: 700 },
+  table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
+  th: { textAlign: 'left', padding: '9px 10px', background: '#f1f5f9', color: '#334155', fontWeight: 700, borderBottom: '2px solid #cbd5e1', whiteSpace: 'nowrap' },
+  td: { padding: '9px 10px', borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }
 };
